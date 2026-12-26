@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GPUBuilt — We raise games</title>
-<meta name="description" content="GPUBuilt — a team of two raising games. Asteroids and Keyboard Dance, playable right in your browser.">
+<meta name="description" content="GPUBuilt — a team of two raising games. Spaceship Shooter, Keyboard Dance, and Unicorn Times, playable right in your browser.">
 <meta name="theme-color" content="#0e1420">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -32,7 +32,7 @@
     color:var(--mut); font-size:15px;
   }
   .story strong { color:var(--ink); font-weight:600; }
-  .games { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  .games { display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:18px; }
   @media (max-width:640px){ .games{ grid-template-columns:1fr; } header{flex-direction:column;align-items:flex-start;} }
   .card {
     display:block; text-decoration:none; color:inherit;
@@ -42,8 +42,9 @@
   .card:hover { transform:translateY(-3px); border-color:#3d4a5f; }
   .card .thumb { height:150px; display:flex; align-items:center; justify-content:center; }
   .card .thumb img { width:96px; height:96px; border-radius:18px; }
-  .card.asteroids .thumb { background:linear-gradient(160deg,#05070c,#101725); }
+  .card.ship .thumb { background:linear-gradient(160deg,#05070c,#101725); }
   .card.keys .thumb { background:linear-gradient(160deg,#f6f1e7,#e9e0cf); }
+  .card.unicorn .thumb { background:linear-gradient(160deg,#fde7f3,#e7d9f5); }
   .card .body { padding:16px 18px 20px; }
   .card h2 { margin:0 0 6px; font-size:20px; }
   .card p { margin:0 0 14px; color:var(--mut); font-size:14px; }
@@ -77,11 +78,11 @@
   </div>
 
   <div class="games">
-    <a class="card asteroids" href="asteroids/">
-      <div class="thumb"><img src="asteroids/icon-192.png" alt="Asteroids"></div>
+    <a class="card ship" href="spaceship-shooter/">
+      <div class="thumb"><img src="spaceship-shooter/icon-192.png" alt="Spaceship Shooter"></div>
       <div class="body">
-        <h2>Asteroids</h2>
-        <p>Rotate, thrust, and blast the rock. A vector arcade classic — shields, nukes, and rainbow bullets included.</p>
+        <h2>Spaceship Shooter</h2>
+        <p>Rotate, thrust, and blast the rock. A vector space arcade game — shields, nukes, and rainbow bullets included.</p>
         <span class="play">▶ Play</span>
       </div>
     </a>
@@ -90,6 +91,14 @@
       <div class="body">
         <h2>Keyboard Dance</h2>
         <p>A touch-typing game for kids (6–8) that builds proper finger and accuracy habits through play.</p>
+        <span class="play">▶ Play</span>
+      </div>
+    </a>
+    <a class="card unicorn" href="unicorn-times/">
+      <div class="thumb"><img src="unicorn-times/icon-192.png" alt="Unicorn Times"></div>
+      <div class="body">
+        <h2>Unicorn Times</h2>
+        <p>A kind, no-failure multiplication trainer for kids — master the times tables with a rainbow unicorn.</p>
         <span class="play">▶ Play</span>
       </div>
     </a>

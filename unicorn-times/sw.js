@@ -1,5 +1,5 @@
-/* GPUBuilt Asteroids — offline service worker (cache-first + runtime cache) */
-const CACHE = 'gp-asteroids-v1';
+/* GPUBuilt Unicorn Times — offline service worker (cache-first + runtime cache) */
+const CACHE = 'gp-unicorn-times-v1';
 const SHELL = ['./', './index.html', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {

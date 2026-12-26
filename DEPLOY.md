@@ -7,8 +7,9 @@ This repository **is** the [GPUBuilt](https://gpubuilt.github.io) website, serve
 | Path | What it is |
 |---|---|
 | `index.html` | Landing page ("We raise games") |
-| `asteroids/` | Asteroids — installable PWA |
+| `spaceship-shooter/` | Spaceship Shooter — installable PWA |
 | `keyboard-dance/` | Keyboard Dance — installable PWA |
+| `unicorn-times/` | Unicorn Times — installable PWA |
 | `icon-192.png`, `icon-512.png` | GPUBuilt brand mark (favicon / install icon) |
 
 Each game folder carries its own `manifest.webmanifest` + `sw.js` (offline support) and icons.
@@ -18,8 +19,9 @@ Each game folder carries its own `manifest.webmanifest` + `sw.js` (offline suppo
 GitHub Pages serves this repo at **https://gpubuilt.github.io/**:
 
 - Landing page → `/`
-- Asteroids → `/asteroids/`
+- Spaceship Shooter → `/spaceship-shooter/`
 - Keyboard Dance → `/keyboard-dance/`
+- Unicorn Times → `/unicorn-times/`
 
 The `.nojekyll` file makes Pages serve everything as-is (no Jekyll processing), which the
 service workers and hashed game assets require.
@@ -34,6 +36,6 @@ Pages redeploys automatically in about a minute. Hard-refresh (Cmd+Shift+R) to b
 
 ## PWA / offline behavior
 
-Both games are installable PWAs. On a Chromebook: open the game, click **Install** (the ⊕ icon)
+All three games are installable PWAs. On a Chromebook: open a game, click **Install** (the ⊕ icon)
 in the address bar — it lands on the shelf like a real app and keeps playing offline, because the
 service worker caches the whole game on first visit.

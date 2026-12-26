@@ -1,13 +1,13 @@
 {
-  "name": "GPUBuilt Asteroids",
-  "short_name": "Asteroids",
-  "description": "A vector asteroids arcade game — rotate, thrust, and blast the rock. Built by GPUBuilt.",
+  "name": "GPUBuilt Unicorn Times",
+  "short_name": "Unicorn Times",
+  "description": "A kind, no-failure multiplication trainer for kids — master the times tables with a rainbow unicorn. Built by GPUBuilt.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#000000",
-  "theme_color": "#000000",
+  "background_color": "#fef6ff",
+  "theme_color": "#fef6ff",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }

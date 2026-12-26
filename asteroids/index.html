@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>🐴 Asteroids Clone — Iteration 12</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#000000">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #game { position: fixed; inset: 0; display: block; background: #000; }
+  #legend {
+    position: fixed; bottom: 8px; left: 0; width: 100%;
+    text-align: center; color: #555; font: 13px ui-monospace, monospace;
+    pointer-events: none;
+  }
+  #gear {
+    position: fixed; top: 10px; right: 12px; z-index: 10;
+    background: none; border: 1px solid #333; border-radius: 4px;
+    color: #666; font: 15px ui-monospace, monospace; padding: 4px 9px;
+    cursor: pointer;
+  }
+  #gear:hover { color: #ccc; border-color: #666; }
+  #settings {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 20; width: 320px;
+    background: rgba(8, 8, 12, 0.95); border: 1px solid #333; border-radius: 6px;
+    padding: 18px 22px; color: #ccc; font: 14px ui-monospace, monospace;
+  }
+  #settings.hidden { display: none; }
+  #settings h2 { margin: 0 0 14px; font-size: 15px; font-weight: normal; color: #fff; }
+  #settings label { display: block; margin: 12px 0; }
+  #settings input[type="range"] { width: 170px; accent-color: #888; vertical-align: middle; }
+  #settings input[type="checkbox"] { accent-color: #888; margin-right: 6px; vertical-align: middle; }
+  #settings .val { color: #888; margin-left: 8px; }
+  #settings .row { display: flex; align-items: center; margin: 12px 0; }
+  #s-reset {
+    margin-left: auto; background: none; border: 1px solid #333; border-radius: 4px;
+    color: #aaa; font: 13px ui-monospace, monospace; padding: 4px 10px; cursor: pointer;
+  }
+  #s-reset:hover { color: #fff; border-color: #666; }
+  #settings .hint { margin-top: 14px; color: #555; font-size: 12px; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="legend">&larr; / &rarr; rotate &nbsp;&middot;&nbsp; &uarr; thrust &nbsp;&middot;&nbsp; &darr; retro &nbsp;&middot;&nbsp; space fire &nbsp;&middot;&nbsp; s shield &nbsp;&middot;&nbsp; n nuke &nbsp;&middot;&nbsp; esc settings</div>
+<button id="gear" title="Settings (esc)">&#9881;</button>
+<div id="settings" class="hidden">
+  <h2>Settings</h2>
+  <label>Rotation speed <input id="s-rot" type="range" min="1" max="6" step="0.5"><span class="val" id="s-rot-val"></span></label>
+  <label>Asteroid density <input id="s-density" type="range" min="1" max="50" step="1"><span class="val" id="s-density-val"></span></label>
+  <label><input id="s-stars" type="checkbox"> Show stars</label>
+  <label><input id="s-invinc" type="checkbox"> Invincibility (no damage)</label>
+  <label><input id="s-rainbow" type="checkbox"> Rainbow bullets</label>
+  <label><input id="s-rainbowrock" type="checkbox"> Rainbow asteroids</label>
+  <div class="row">Score <span class="val" id="s-score"></span><button id="s-reset">Reset score</button></div>
+  <div class="hint">esc to close</div>
+</div>
+<script>
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  // --- Settings -----------------------------------------------------------
+  const DEFAULTS = { rotSpeed: 4, density: 15, stars: true, invincible: false, rainbow: false, rainbowRocks: false };
+  const STORE_KEY = "asteroids-clone.settings.v1";
+
+  function loadSettings() {
+    try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE_KEY) || "{}") }; }
+    catch { return { ...DEFAULTS }; }
+  }
+  const settings = loadSettings();
+  function saveSettings() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch { /* private mode */ }
+  }
+
+  // --- Viewport (logical px, Retina-scaled) -------------------------------
+  let W = 0, H = 0;
+
+  const ship = {
+    x: 0, y: 0,             // recentered on resize; moved by the thrusters
+    angle: -Math.PI / 2,    // nose pointing up
+    vx: 0, vy: 0,           // momentum (px/sec), decayed when not thrusting
+    rotationSpeed: settings.rotSpeed, // radians/sec (from settings, 1..6)
+    alive: true,
+    respawnIn: 0,
+  };
+
+  const SHIP_RADIUS = 14;    // collision size of the triangle
+  const RESPAWN_DELAY = 1.5; // seconds the ship stays dead
+  const THRUST_ACCEL = 220;  // px/sec² while a thruster fires (forward or retro)
+  const VELOCITY_DECAY = 0.6; // 1/sec: momentum bleeds off (slow drag, space-ish)
+  const FLAME_COLOR = "hsl(38, 100%, 55%)"; // yellow-orange booster flame
+
+  // Shield: a ring of rainbow particles orbiting the ship at twice the ship's
+  // size. One use = 6 seconds or 3 hits; each hit completely destroys the rock
+  // (no split, no score). Uses are earned: 1 per 1000 points earned, max 5.
+  const SHIELD_RADIUS = 2 * SHIP_RADIUS; // ring radius — "twice as large as the ship"
+  const SHIELD_DURATION = 6;   // seconds per use
+  const SHIELD_MAX_HITS = 3;   // hits absorbed per use
+  const SHIELD_MAX_USES = 5;   // uses that can be banked
+  const SHIELD_EVERY = 1000;   // earned points per use
+  const SHIELD_DOTS = 14;      // rainbow dots in the ring
+  const SHIELD_SPIN = 1.5;     // ring orbit rate (rad/s)
+
+  // Nuke: press n — a small red dot flies off along the nose, travels about
+  // 1/4 of the screen, then detonates: a blast circle 1/3 of the screen across
+  // that flashes rapidly through the rainbow for 1 second, destroying every
+  // rock in its radius (completely — no split, no score). The ship is never
+  // harmed by its own blast. One dot in flight at a time.
+  const NUKE_SPEED = 650;      // px/sec the dot flies
+  const NUKE_TRAVEL = 0.25;    // flight distance, fraction of the smaller screen dimension
+  const NUKE_RADIUS = 1 / 3;   // blast radius, fraction of the smaller screen dimension
+  const NUKE_FLASH = 1.0;      // seconds the blast circle flashes
+  const NUKE_DOT = 3;          // red dot radius (px)
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width  = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    canvas.style.width  = W + "px";
+    canvas.style.height = H + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ship.x = W / 2;   // ship stays dead-center of the (new) arena
+    ship.y = H / 2;
+  }
+
+  // --- Stars (toggleable background; relative coords survive resizes) -----
+  const stars = [];
+  for (let i = 0; i < 140; i++) {
+    stars.push({ x: Math.random(), y: Math.random(), s: rand(0.5, 1.8), a: rand(0.25, 0.9) });
+  }
+
+  // --- Score ---------------------------------------------------------------
+  const POINTS = { small: 20, medium: 50, large: 100 }; // per rock destroyed
+  const SHOT_COST = 1;               // every shot costs one point
+  let score = 0;
+  function addScore(delta) { score = Math.max(0, score + delta); } // never negative
+  function resetScore() { score = 0; }
+
+  // --- Shield -------------------------------------------------------------
+  let pointsEarned = 0; // lifetime points earned (never decreases) — drives uses
+  const shield = { active: false, uses: 0, timeLeft: 0, hits: 0, spin: 0 };
+
+  // Award shield uses for points earned (1 use per SHIELD_EVERY, capped).
+  function awardShieldFor(points) {
+    pointsEarned += points;
+    const gained = Math.floor(pointsEarned / SHIELD_EVERY) -
+                   Math.floor((pointsEarned - points) / SHIELD_EVERY);
+    if (gained > 0) shield.uses = Math.min(SHIELD_MAX_USES, shield.uses + gained);
+  }
+
+  // --- Nuke ---------------------------------------------------------------
+  // active: the red dot is in flight; blast: the flashing circle (x, y, t, r).
+  const nuke = { active: false, x: 0, y: 0, dx: 0, dy: 0, traveled: 0, range: 0, blast: null };
+
+  function fireNuke() {
+    if (settingsOpen || !ship.alive || nuke.active) return; // one dot at a time
+    nuke.active = true;
+    nuke.x = ship.x;
+    nuke.y = ship.y;
+    nuke.dx = Math.cos(ship.angle); // flies along the nose, as of launch
+    nuke.dy = Math.sin(ship.angle);
+    nuke.traveled = 0;
+    nuke.range = NUKE_TRAVEL * Math.min(W, H);
+  }
+
+  function updateNuke(dt) {
+    if (nuke.active) {
+      nuke.x += nuke.dx * NUKE_SPEED * dt;
+      nuke.y += nuke.dy * NUKE_SPEED * dt;
+      nuke.traveled += NUKE_SPEED * dt;
+      if (nuke.traveled >= nuke.range) {
+        nuke.active = false;
+        nuke.blast = { x: nuke.x, y: nuke.y, t: 0, r: NUKE_RADIUS * Math.min(W, H) };
+        // The blast destroys every rock in its radius — completely (no split,
+        // no score). It never touches the ship.
+        for (let i = asteroids.length - 1; i >= 0; i--) {
+          const a = asteroids[i];
+          if (Math.hypot(a.x - nuke.blast.x, a.y - nuke.blast.y) < nuke.blast.r) {
+            spawnBurst(a.x, a.y, BURST_KILL);
+            asteroids.splice(i, 1);
+          }
+        }
+        topUpField();
+      }
+    } else if (nuke.blast) {
+      nuke.blast.t += dt;
+      if (nuke.blast.t >= NUKE_FLASH) nuke.blast = null;
+    }
+  }
+
+  // --- Particles (tiny explosions) -----------------------------------------
+  const BURST_KILL = 14;   // full burst when a rock disappears
+  const BURST_SPLIT = 8;   // lighter burst when a rock splits apart
+  const particles = [];
+
+  function spawnBurst(x, y, count) {
+    for (let i = 0; i < count; i++) {
+      const dir = rand(0, Math.PI * 2);
+      const speed = rand(30, 160);
+      const life = rand(0.3, 0.6);
+      particles.push({
+        x, y,
+        vx: Math.cos(dir) * speed,
+        vy: Math.sin(dir) * speed,
+        life, maxLife: life,
+        size: rand(1, 2.5),
+      });
+    }
+  }
+
+  // --- Bullets ------------------------------------------------------------
+  const BULLET_SPEED = 300;   // px/sec
+  const FIRE_INTERVAL = 0.1;  // one shot per 100 ms while space is held
+  const RAINBOW_STEP = 15;    // hue degrees advanced per shot
+  let rainbowHue = 0;
+  const bullets = [];
+
+  function fire() {
+    let color = "#fff";
+    if (settings.rainbow) {
+      color = `hsl(${rainbowHue % 360}, 100%, 60%)`;
+      rainbowHue = (rainbowHue + RAINBOW_STEP) % 360;
+    }
+    bullets.push({
+      x: ship.x + Math.cos(ship.angle) * 16,
+      y: ship.y + Math.sin(ship.angle) * 16,
+      vx: Math.cos(ship.angle) * BULLET_SPEED,
+      vy: Math.sin(ship.angle) * BULLET_SPEED,
+      color,   // fixed for the life of this bullet
+    });
+    addScore(-SHOT_COST);
+  }
+
+  // --- Asteroids: three sizes (small = medium/2, large = medium*2) --------
+  const SIZES = { small: 7, medium: 14, large: 28 };            // radii (px)
+  const SIZE_SPEED = { small: [25, 55], medium: [15, 40], large: [8, 20] }; // px/sec
+  const SIZE_MIX = [["medium", 0.30], ["large", 0.70]];         // weighted pick: 30% medium / 70% large / 0% small (smalls arrive via splits)
+  const MEDIUM_SPLIT_CHANCE = 0.5;  // medium rock splits into 2 small with this chance
+  const LARGE_SPLIT_MIX = 0.5;      // large rock: this chance 2 medium, else 4 small
+  // Rainbow asteroids (setting): each rock takes the next hue off a rotating
+  // wheel at birth and keeps it for its whole life.
+  const ROCK_HUE_STEP = 15; // hue degrees advanced per rock spawned
+  let rockHue = 0;
+  const asteroids = [];
+
+  function pickSize() {
+    const x = Math.random();
+    for (const [name, cutoff] of SIZE_MIX) if (x < cutoff) return name;
+    return "large";
+  }
+
+  function makeRock(x, y, size, angle) {
+    const r = SIZES[size];
+    const speed = rand(SIZE_SPEED[size][0], SIZE_SPEED[size][1]);
+    const dir = angle !== undefined ? angle : rand(0, Math.PI * 2);
+    rockHue = (rockHue + ROCK_HUE_STEP) % 360; // every rock a different rainbow color
+    return {
+      x, y, size, r,
+      hue: rockHue,              // fixed for the life of this rock
+      vx: Math.cos(dir) * speed,
+      vy: Math.sin(dir) * speed,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.6, 0.6),   // slow tumble
+    };
+  }
+
+  // Rocks only ever ENTER the screen: they spawn just outside a random edge
+  // (never popping into the middle of the field) and drift in, aimed at a point
+  // in the central region so they cross the screen. Top-ups follow the same rule.
+  // The spawn point also stays clear of existing rocks so a top-up can't
+  // instantly trigger a rock-vs-rock shatter chain at the screen edge
+  // (a +60 px cushion: even two fast rocks need >0.5 s to close it).
+  function spawnAsteroid() {
+    const size = pickSize();
+    const r = SIZES[size];
+    let x, y, tx, ty, tries = 0;
+    do {
+      const edge = Math.floor(Math.random() * 4); // 0 left, 1 right, 2 top, 3 bottom
+      tx = rand(W * 0.25, W * 0.75);
+      ty = rand(H * 0.25, H * 0.75);
+      if (edge === 0)      { x = -r;       y = rand(0, H); }
+      else if (edge === 1) { x = W + r;    y = rand(0, H); }
+      else if (edge === 2) { x = rand(0, W); y = -r;      }
+      else                 { x = rand(0, W); y = H + r;   }
+      tries++;
+    } while (tries < 20 && (
+      Math.hypot(x - ship.x, y - ship.y) < 120 ||
+      asteroids.some((a) => Math.hypot(x - a.x, y - a.y) < a.r + r + 60)
+    ));
+    asteroids.push(makeRock(x, y, size, Math.atan2(ty - y, tx - x)));
+  }
+
+  // A destroyed rock's children appear where the rock died, flying apart.
+  // Returns how many children were spawned (0 = the rock simply vanished).
+  function spawnChildren(a) {
+    let sizes = [];
+    if (a.size === "large") {
+      sizes = Math.random() < LARGE_SPLIT_MIX
+        ? ["medium", "medium"]
+        : ["small", "small", "small", "small"];
+    } else if (a.size === "medium" && Math.random() < MEDIUM_SPLIT_CHANCE) {
+      sizes = ["small", "small"];
+    }
+    for (const s of sizes) {
+      const c = makeRock(a.x, a.y, s);
+      // Start each child clear of the parent's body, along its own flight path,
+      // so fresh siblings don't overlap (and instantly re-collide) at the birth point.
+      const d = Math.atan2(c.vy, c.vx);
+      c.x += Math.cos(d) * (a.r + c.r);
+      c.y += Math.sin(d) * (a.r + c.r);
+      asteroids.push(c);
+    }
+    return sizes.length;
+  }
+
+  // The field tops itself back up to the density the player set.
+  function topUpField() {
+    while (asteroids.length < settings.density) spawnAsteroid();
+  }
+
+  function syncDensity(n) {
+    settings.density = n;
+    while (asteroids.length < n) spawnAsteroid();
+    while (asteroids.length > n) asteroids.pop();
+    saveSettings();
+  }
+
+  // --- Asteroid vs asteroid ----------------------------------------------
+  // Rocks that touch gently bounce off each other (elastic, mass ∝ area).
+  // A slamming contact — closing speed at/above SPLIT_SPEED — shatters both
+  // rocks (same children as a bullet kill, but no score: it wasn't you).
+  const SPLIT_SPEED = 50; // px/sec of closing speed that shatters both rocks
+
+  function collideRocks() {
+    const shattered = new Set();
+    for (let i = 0; i < asteroids.length; i++) {
+      for (let j = i + 1; j < asteroids.length; j++) {
+        const a = asteroids[i], b = asteroids[j];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        const min = a.r + b.r;
+        if (dist >= min) continue;
+        const nx = dist > 0 ? dx / dist : 1, ny = dist > 0 ? dy / dist : 0;
+        const ma = a.r * a.r, mb = b.r * b.r; // mass ∝ area
+        // Separate the overlapping pair (the heavier one moves less).
+        const push = min - dist;
+        a.x -= nx * push * (mb / (ma + mb));
+        a.y -= ny * push * (mb / (ma + mb));
+        b.x += nx * push * (ma / (ma + mb));
+        b.y += ny * push * (ma / (ma + mb));
+        const vRel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny; // > 0 = closing
+        if (vRel <= 0) continue; // already drifting apart
+        if (vRel >= SPLIT_SPEED) { shattered.add(a); shattered.add(b); continue; }
+        const J = (2 * vRel) / (1 / ma + 1 / mb); // elastic impulse (e = 1)
+        a.vx -= (J / ma) * nx; a.vy -= (J / ma) * ny;
+        b.vx += (J / mb) * nx; b.vy += (J / mb) * ny;
+      }
+    }
+    if (shattered.size) {
+      for (let i = asteroids.length - 1; i >= 0; i--) {
+        const a = asteroids[i];
+        if (!shattered.has(a)) continue;
+        asteroids.splice(i, 1);
+        const children = spawnChildren(a);
+        spawnBurst(a.x, a.y, children ? BURST_SPLIT : BURST_KILL);
+      }
+      topUpField();
+    }
+  }
+
+  window.addEventListener("resize", resize);
+  resize();
+  syncDensity(settings.density);
+
+  // --- Settings panel -------------------------------------------------------
+  const panel = document.getElementById("settings");
+  const rotInput = document.getElementById("s-rot");
+  const rotVal = document.getElementById("s-rot-val");
+  const denInput = document.getElementById("s-density");
+  const denVal = document.getElementById("s-density-val");
+  const starsInput = document.getElementById("s-stars");
+  const invincInput = document.getElementById("s-invinc");
+  const rainbowInput = document.getElementById("s-rainbow");
+  const rainbowRockInput = document.getElementById("s-rainbowrock");
+  const scoreVal = document.getElementById("s-score");
+  const resetBtn = document.getElementById("s-reset");
+  const gear = document.getElementById("gear");
+
+  let settingsOpen = false;
+
+  function renderPanel() {
+    rotInput.value = settings.rotSpeed;
+    rotVal.textContent = settings.rotSpeed.toFixed(1) + " rad/s";
+    denInput.value = settings.density;
+    denVal.textContent = String(settings.density);
+    starsInput.checked = settings.stars;
+    invincInput.checked = settings.invincible;
+    rainbowInput.checked = settings.rainbow;
+    rainbowRockInput.checked = settings.rainbowRocks;
+    scoreVal.textContent = String(score);
+  }
+
+  function togglePanel(force) {
+    settingsOpen = force !== undefined ? force : !settingsOpen;
+    panel.classList.toggle("hidden", !settingsOpen);
+    if (!settingsOpen && document.activeElement && document.activeElement.blur) {
+      document.activeElement.blur();  // don't let a focused slider swallow arrow keys
+    }
+  }
+
+  rotInput.addEventListener("input", () => {
+    settings.rotSpeed = Number(rotInput.value);
+    ship.rotationSpeed = settings.rotSpeed;
+    rotVal.textContent = settings.rotSpeed.toFixed(1) + " rad/s";
+    saveSettings();
+  });
+  denInput.addEventListener("input", () => {
+    const n = Number(denInput.value);
+    syncDensity(n);
+    denVal.textContent = String(n);   // live update
+  });
+  starsInput.addEventListener("change", () => { settings.stars = starsInput.checked; saveSettings(); });
+  invincInput.addEventListener("change", () => { settings.invincible = invincInput.checked; saveSettings(); });
+  rainbowInput.addEventListener("change", () => { settings.rainbow = rainbowInput.checked; saveSettings(); });
+  rainbowRockInput.addEventListener("change", () => { settings.rainbowRocks = rainbowRockInput.checked; saveSettings(); });
+  resetBtn.addEventListener("click", () => { resetScore(); renderPanel(); });
+  gear.addEventListener("click", () => togglePanel());
+  renderPanel();
+
+  // --- Input ------------------------------------------------------------
+  const keys = { left: false, right: false, up: false, down: false, space: false };
+  let fireTimer = 0;
+  const KEYMAP = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", " ": "space", s: "s", S: "s", n: "n", N: "n" };
+
+  // Spend one banked use: the shield ring goes live for SHIELD_DURATION seconds
+  // or SHIELD_MAX_HITS hits, whichever comes first.
+  function activateShield() {
+    if (settingsOpen || !ship.alive) return;
+    if (shield.uses > 0 && !shield.active) {
+      shield.uses--;
+      shield.active = true;
+      shield.timeLeft = SHIELD_DURATION;
+      shield.hits = 0;
+    }
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); togglePanel(); return; }
+    const k = KEYMAP[e.key];
+    if (!k) return;
+    if (settingsOpen) return;   // game paused while the panel is open
+    e.preventDefault();
+    if (k === "s") { activateShield(); return; }  // edge-triggered, not a held key
+    if (k === "n") { fireNuke(); return; }       // edge-triggered, not a held key
+    if (k === "space" && !keys.space && ship.alive) fire();  // instant shot on press
+    keys[k] = true;
+  });
+  window.addEventListener("keyup", (e) => {
+    const k = KEYMAP[e.key];
+    if (!k) return;
+    e.preventDefault();
+    keys[k] = false;
+    if (k === "space") fireTimer = 0;
+  });
+  window.addEventListener("blur", () => {
+    keys.left = keys.right = keys.up = keys.down = keys.space = false;
+    fireTimer = 0;
+  });
+
+  // --- Update -----------------------------------------------------------
+  function wrap(a) {
+    if (a.x < -a.r) a.x = W + a.r; else if (a.x > W + a.r) a.x = -a.r;
+    if (a.y < -a.r) a.y = H + a.r; else if (a.y > H + a.r) a.y = -a.r;
+  }
+
+  function update(dt) {
+    if (ship.alive) {
+      if (keys.left)  ship.angle -= ship.rotationSpeed * dt;
+      if (keys.right) ship.angle += ship.rotationSpeed * dt;
+
+      if (keys.space) {
+        fireTimer += dt;
+        while (fireTimer >= FIRE_INTERVAL) { fire(); fireTimer -= FIRE_INTERVAL; }
+      }
+
+      // Thrusters: ↑ boosts along the nose, ↓ fires retro (anti-nose), so it can
+      // cancel momentum or push you backwards. Momentum always bleeds off with a
+      // slow exponential decay — boost longer = faster, topping out naturally at
+      // THRUST_ACCEL / VELOCITY_DECAY px/sec.
+      const nx = Math.cos(ship.angle), ny = Math.sin(ship.angle);
+      if (keys.up)   { ship.vx += nx * THRUST_ACCEL * dt; ship.vy += ny * THRUST_ACCEL * dt; }
+      if (keys.down) { ship.vx -= nx * THRUST_ACCEL * dt; ship.vy -= ny * THRUST_ACCEL * dt; }
+      const decay = Math.exp(-VELOCITY_DECAY * dt);
+      ship.vx *= decay;
+      ship.vy *= decay;
+      ship.x += ship.vx * dt;
+      ship.y += ship.vy * dt;
+      if (ship.x < -SHIP_RADIUS) ship.x = W + SHIP_RADIUS;
+      else if (ship.x > W + SHIP_RADIUS) ship.x = -SHIP_RADIUS;
+      if (ship.y < -SHIP_RADIUS) ship.y = H + SHIP_RADIUS;
+      else if (ship.y > H + SHIP_RADIUS) ship.y = -SHIP_RADIUS;
+    } else {
+      fireTimer = 0;
+      ship.respawnIn -= dt;
+      if (ship.respawnIn <= 0) {
+        ship.alive = true;
+        ship.angle = -Math.PI / 2;
+        ship.x = W / 2;
+        ship.y = H / 2;
+        ship.vx = 0;
+        ship.vy = 0;
+      }
+    }
+
+    // Shield: orbit, count down, and expire on its own time limit.
+    if (shield.active) {
+      shield.spin += SHIELD_SPIN * dt;
+      shield.timeLeft -= dt;
+      if (shield.timeLeft <= 0) shield.active = false;
+    }
+
+    updateNuke(dt);
+
+    for (const b of bullets) { b.x += b.vx * dt; b.y += b.vy * dt; }
+    for (let i = bullets.length - 1; i >= 0; i--) {
+      const b = bullets[i];
+      if (b.x < -4 || b.x > W + 4 || b.y < -4 || b.y > H + 4) bullets.splice(i, 1);
+    }
+
+    for (const a of asteroids) {
+      a.x += a.vx * dt;
+      a.y += a.vy * dt;
+      a.rot += a.spin * dt;
+      wrap(a);
+    }
+
+    collideRocks();
+
+    for (const p of particles) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      if (particles[i].life <= 0) particles.splice(i, 1);
+    }
+
+    // Bullet vs asteroid: bullet point inside the rock's circumscribed circle.
+    for (let i = asteroids.length - 1; i >= 0; i--) {
+      const a = asteroids[i];
+      for (let j = bullets.length - 1; j >= 0; j--) {
+        const b = bullets[j];
+        if (Math.hypot(b.x - a.x, b.y - a.y) < a.r) {
+          bullets.splice(j, 1);
+          asteroids.splice(i, 1);
+          addScore(POINTS[a.size]);   // the rock's children are not scored
+          awardShieldFor(POINTS[a.size]);
+          const children = spawnChildren(a);
+          spawnBurst(a.x, a.y, children ? BURST_SPLIT : BURST_KILL);
+          topUpField();
+          break;
+        }
+      }
+    }
+
+    // Asteroid vs ship. With an active shield, the ring (twice the ship's size)
+    // stops the rock first: the rock is COMPLETELY destroyed (no split, no
+    // score) and the shield absorbs the hit — 3 hits or 6 seconds ends it.
+    // Without one, touching rocks destroy the ship (and the rock). No score.
+    if (!settings.invincible && ship.alive) {
+      for (let i = asteroids.length - 1; i >= 0; i--) {
+        const a = asteroids[i];
+        const d = Math.hypot(a.x - ship.x, a.y - ship.y);
+        if (shield.active) {
+          if (d < a.r + SHIELD_RADIUS) {
+            spawnBurst(a.x, a.y, BURST_KILL);
+            asteroids.splice(i, 1);
+            shield.hits++;
+            if (shield.hits >= SHIELD_MAX_HITS) shield.active = false;
+            topUpField();
+            break;
+          }
+        } else if (d < a.r + SHIP_RADIUS) {
+          ship.alive = false;
+          ship.vx = 0;
+          ship.vy = 0;
+          ship.respawnIn = RESPAWN_DELAY;
+          shield.active = false; // a dead ship takes its shield with it
+          spawnBurst(a.x, a.y, BURST_KILL);
+          asteroids.splice(i, 1);
+          topUpField();   // classic: both are destroyed
+          break;
+        }
+      }
+    }
+  }
+
+  // --- Draw -------------------------------------------------------------
+  function drawAsteroid(a) {
+    ctx.save();
+    ctx.translate(a.x, a.y);
+    ctx.rotate(a.rot);
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const t = (i / 8) * Math.PI * 2;
+      const px = Math.cos(t) * a.r, py = Math.sin(t) * a.r;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = settings.rainbowRocks ? `hsl(${a.hue}, 100%, 60%)` : "#fff";
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, W, H);
+
+    if (settings.stars) {
+      ctx.fillStyle = "#fff";
+      for (const st of stars) {
+        ctx.globalAlpha = st.a;
+        ctx.fillRect(st.x * W, st.y * H, st.s, st.s);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Score counter (top-left, classic spot)
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#555";
+    ctx.font = "12px ui-monospace, Menlo, monospace";
+    ctx.fillText("SCORE", 14, 24);
+    ctx.fillStyle = "#fff";
+    ctx.font = "20px ui-monospace, Menlo, monospace";
+    ctx.fillText(String(score), 14, 46);
+
+    // Shield uses: one small rainbow icon per banked use (max 5), under the score.
+    for (let i = 0; i < shield.uses; i++) {
+      ctx.fillStyle = `hsl(${(i * 72) % 360}, 100%, 60%)`;
+      ctx.beginPath();
+      ctx.arc(20 + i * 18, 66, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Particles (fading explosion bits)
+    ctx.fillStyle = "#fff";
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+
+    for (const b of bullets) {
+      ctx.fillStyle = b.color || "#fff";
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const a of asteroids) drawAsteroid(a);
+
+    // Active shield: a ring of rainbow dots orbiting the ship at twice its size.
+    if (shield.active && ship.alive) {
+      for (let i = 0; i < SHIELD_DOTS; i++) {
+        const t = (i / SHIELD_DOTS) * Math.PI * 2 + shield.spin;
+        ctx.fillStyle = `hsl(${Math.round((i / SHIELD_DOTS) * 360) % 360}, 100%, 60%)`;
+        ctx.beginPath();
+        ctx.arc(ship.x + Math.cos(t) * SHIELD_RADIUS, ship.y + Math.sin(t) * SHIELD_RADIUS, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Nuke: the red dot in flight...
+    if (nuke.active) {
+      ctx.fillStyle = "#f00";
+      ctx.beginPath();
+      ctx.arc(nuke.x, nuke.y, NUKE_DOT, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // ...and the blast: a big circle flashing rapidly through the rainbow.
+    if (nuke.blast) {
+      const hue = Math.round(nuke.blast.t * 3600) % 360; // 10 hue cycles per second
+      ctx.beginPath();
+      ctx.arc(nuke.blast.x, nuke.blast.y, nuke.blast.r, 0, Math.PI * 2);
+      ctx.strokeStyle = `hsl(${hue}, 100%, 55%)`;
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.fillStyle = `hsla(${hue}, 100%, 50%, 0.12)`;
+      ctx.fill();
+    }
+
+    if (ship.alive) {
+      ctx.save();
+      ctx.translate(ship.x, ship.y);
+      ctx.rotate(ship.angle);
+      ctx.fillStyle = "#fff";
+      if (keys.up) {   // aft booster flame (yellow-orange, flickering)
+        const len = 9 + Math.random() * 7;
+        ctx.fillStyle = FLAME_COLOR;
+        ctx.beginPath();
+        ctx.moveTo(-9, 5);
+        ctx.lineTo(-9 - len, 0);
+        ctx.lineTo(-9, -5);
+        ctx.closePath();
+        ctx.fill();
+      }
+      if (keys.down) {  // two retro flames flanking the nose, both pointing forward (flickering)
+        const len = 7 + Math.random() * 6;
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.moveTo(6, 2);    ctx.lineTo(6 + len, 5.5); ctx.lineTo(6, 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(6, -2);   ctx.lineTo(6 + len, -5.5); ctx.lineTo(6, -7);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = "#fff";   // hull
+      ctx.beginPath();
+      ctx.moveTo(16, 0);    // nose
+      ctx.lineTo(-10, 10);  // back-right
+      ctx.lineTo(-10, -10); // back-left
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // --- Main loop ----------------------------------------------------------
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min((now - last) / 1000, 0.1); // clamp tab-switch jumps
+    last = now;
+    if (W !== window.innerWidth || H !== window.innerHeight) resize();
+    if (!settingsOpen) update(dt);   // paused while the settings panel is open
+    draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // In-memory dev/test hook (invisible to the player, resets on reload).
+  window.__game = {
+    ship, bullets, asteroids, particles, settings,
+    pickSize, splitSpeed: SPLIT_SPEED,
+    spawnAsteroid,
+    syncDensity, togglePanel, resetScore, addScore, makeRock, spawnChildren, spawnBurst,
+    get score() { return score; },
+    get thrustAft() { return keys.up; },
+    get thrustFwd() { return keys.down; },
+    get flameColor() { return FLAME_COLOR; },
+    shield, activateShield, awardShieldFor,
+    nuke, fireNuke,
+    get pointsEarned() { return pointsEarned; },
+  };
+})();
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
+</script>
+</body>
+</html>

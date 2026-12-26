@@ -1,0 +1,3 @@
+# This file tells GitHub Pages to skip Jekyll and serve all files exactly as-is.
+# Required so the service workers (sw.js), web app manifests, and hashed game
+# assets are served unmodified. Do not delete.

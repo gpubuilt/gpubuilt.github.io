@@ -1,5 +1,5 @@
 /* GPUBuilt Keyboard Dance — offline service worker (cache-first + runtime cache) */
-const CACHE = 'gp-keyboarddance-v1';
+const CACHE = 'gp-keyboarddance-v2';
 const SHELL = ['./', './index.html', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {

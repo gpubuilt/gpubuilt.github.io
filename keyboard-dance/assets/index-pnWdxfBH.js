@@ -5,15 +5,16 @@ var Ee=Object.defineProperty;var Ie=(r,e,t)=>e in r?Ee(r,e,{enumerable:!0,config
         fill="${Ue}" stroke="${M}" stroke-width="5" stroke-linejoin="round"/>
   <path d="M92 116 C 104 113, 114 118, 119 124" stroke="${M}" stroke-width="2" fill="none" opacity="0.45" stroke-linecap="round"/>
   <path d="M92 123 C 104 121, 114 125, 119 129" stroke="${M}" stroke-width="2" fill="none" opacity="0.45" stroke-linecap="round"/>
-  <!-- gills: 6 plumes fanned out; the 9 & 3 o'clock ones are HORIZONTAL (long axis points
-       AWAY from the head), so they read as gills sticking out the sides, not ears -->
+  <!-- gills: 6 plumes fanned OUTWARD from the sides of the head, like the
+       reference photos: top pair sweeps up-and-out, middle pair HORIZONTAL
+       (long axis points AWAY from the head), bottom pair sweeps down-and-out -->
   <g fill="${Ge}" stroke="${M}" stroke-width="4" stroke-linejoin="round">
-    <ellipse cx="24" cy="24" rx="11" ry="6" transform="rotate(-46 24 24)"/>
-    <ellipse cx="16" cy="42" rx="11" ry="6"/>
-    <ellipse cx="24" cy="60" rx="11" ry="6" transform="rotate(46 24 60)"/>
-    <ellipse cx="108" cy="24" rx="11" ry="6" transform="rotate(46 108 24)"/>
-    <ellipse cx="116" cy="42" rx="11" ry="6"/>
-    <ellipse cx="108" cy="60" rx="11" ry="6" transform="rotate(-46 108 60)"/>
+    <ellipse cx="24" cy="24" rx="11" ry="6" transform="rotate(46 24 24)" />
+    <ellipse cx="16" cy="42" rx="11" ry="6" />
+    <ellipse cx="24" cy="60" rx="11" ry="6" transform="rotate(-46 24 60)" />
+    <ellipse cx="108" cy="24" rx="11" ry="6" transform="rotate(-46 108 24)" />
+    <ellipse cx="116" cy="42" rx="11" ry="6" />
+    <ellipse cx="108" cy="60" rx="11" ry="6" transform="rotate(46 108 60)" />
   </g>
   <!-- body: a chubby torso (a touch narrower at the neck); the head sits on top -->
   <path d="M66 64 C 54 64, 46 80, 46 100 C 46 117, 53 126, 66 126 C 79 126, 86 117, 86 100 C 86 80, 78 64, 66 64 Z"
